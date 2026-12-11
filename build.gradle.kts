@@ -42,7 +42,7 @@ tasks.shadowJar {
         }
     }
     // Paper 26.1+ runs Mojang-mapped plugins, so these adapters must not be reobfuscated.
-    val mojangMappedNms = listOf("v26_2", "v26_3")
+    val mojangMappedNms = listOf("v26_2", "v26_3", "v26_4")
     mojangMappedNms.forEach { nms ->
         val jarTask = project(":nms:$nms").tasks.named<Jar>("jar")
         dependsOn(jarTask)
@@ -102,6 +102,11 @@ val paper26_2Smoke = registerPaper26Smoke(
 val paper26_3Smoke = registerPaper26Smoke(
     "paper26_3Smoke",
     "dev.zeffut.flashbackserver.harness.Paper26_3SmokeIT"
+)
+// Paper 26.4 only ships ALPHA builds so far (2026-12-11).
+val paper26_4Smoke = registerPaper26Smoke(
+    "paper26_4Smoke",
+    "dev.zeffut.flashbackserver.harness.Paper26_4SmokeIT"
 )
 
 tasks.runServer {
