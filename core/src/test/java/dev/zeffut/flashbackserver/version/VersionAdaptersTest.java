@@ -32,4 +32,16 @@ class VersionAdaptersTest {
                 "dev.zeffut.flashbackserver.version.v26_3.V26_3Adapter",
                 byVersion.get("26.3"));
     }
+
+    @Test
+    void selectsDedicatedAdapterForMinecraft264() throws ReflectiveOperationException {
+        Field adapters = VersionAdapters.class.getDeclaredField("ADAPTERS_BY_VERSION");
+        adapters.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<String, String> byVersion = (Map<String, String>) adapters.get(null);
+
+        assertEquals(
+                "dev.zeffut.flashbackserver.version.v26_4.V26_4Adapter",
+                byVersion.get("26.4"));
+    }
 }
