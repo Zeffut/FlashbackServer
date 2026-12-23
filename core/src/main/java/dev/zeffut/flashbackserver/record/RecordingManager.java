@@ -72,9 +72,12 @@ public final class RecordingManager implements Listener, RecordingService {
 
         clock.start(() -> {
             try {
-                byte[] moved = positions.payload(adapter.dimensionKey(player),
-                        adapter.visibleEntityPositions(player));
-                if (moved != null) recorder.onMoveEntities(moved);
+                Player current = plugin.getServer().getPlayer(id);
+                if (current != null && current.isOnline()) {
+                    byte[] moved = positions.payload(adapter.dimensionKey(current),
+                            adapter.visibleEntityPositions(current));
+                    if (moved != null) recorder.onMoveEntities(moved);
+                }
             } catch (Exception e) {
                 // A tick without movement is a worse recording; a tick that throws stops the clock.
                 plugin.getLogger().warning("move_entities failed for " + player.getName() + ": "

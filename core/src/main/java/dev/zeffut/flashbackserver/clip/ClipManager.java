@@ -66,13 +66,18 @@ public final class ClipManager implements Listener, ClipService {
         Runnable tickCallback = () -> {
             buffer.onTick();
             if (buffer.needsKeyframe() && keyframeBuilding.compareAndSet(false, true)) {
-                player.getScheduler().run(plugin, t -> {
+                Player current = plugin.getServer().getPlayer(id);
+                if (current == null) {
+                    keyframeBuilding.set(false);
+                    return;
+                }
+                current.getScheduler().run(plugin, t -> {
                     try {
-                        buffer.setKeyframe(SnapshotBuilder.dynamicActions(player));
+                        buffer.setKeyframe(SnapshotBuilder.dynamicActions(current));
                     } finally {
                         keyframeBuilding.set(false);
                     }
-                }, null);
+                }, () -> keyframeBuilding.set(false));
             }
         };
 

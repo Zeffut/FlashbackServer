@@ -10,6 +10,8 @@ class PlatformSchedulerTest {
             "repeatForEntity", org.bukkit.plugin.Plugin.class, org.bukkit.entity.Entity.class,
             long.class, Runnable.class));
         assertNotNull(PlatformScheduler.class.getMethod(
+            "repeatGlobal", org.bukkit.plugin.Plugin.class, Runnable.class));
+        assertNotNull(PlatformScheduler.class.getMethod(
             "async", org.bukkit.plugin.Plugin.class, Runnable.class));
     }
 }
