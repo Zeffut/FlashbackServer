@@ -18,4 +18,14 @@ class Paper26_4SmokeIT {
                     "FlashbackServer did not report successful enablement");
         }
     }
+
+    @Test
+    void bootsLoadsPluginAndStopsCleanlyOn2641(@TempDir Path dir) throws Exception {
+        try (PaperTestServer server = PaperTestServer.start(dir, 25641, "paper", "26.4.1")) {
+            assertTrue(server.awaitLogLine("FlashbackServer enabled.", 30),
+                    "FlashbackServer did not report successful enablement");
+            assertTrue(server.awaitLogLine("protocol 779", 5),
+                    "FlashbackServer did not report protocol 779 on Minecraft 26.4.1");
+        }
+    }
 }

@@ -23,17 +23,19 @@ public final class VersionAdapters {
     private static final Logger LOG = Logger.getLogger(VersionAdapters.class.getName());
 
     /** Minecraft version → adapter FQN (each shaded in from its {@code :nms:vX} module). */
-    private static final Map<String, String> ADAPTERS_BY_VERSION = Map.of(
-        "1.21.5",  "dev.zeffut.flashbackserver.version.v1_21_5.V1_21_5Adapter",
-        "1.21.6",  "dev.zeffut.flashbackserver.version.v1_21_6.V1_21_6Adapter",
-        "1.21.7",  "dev.zeffut.flashbackserver.version.v1_21_7.V1_21_7Adapter",
-        "1.21.8",  "dev.zeffut.flashbackserver.version.v1_21_8.V1_21_8Adapter",
-        "1.21.9",  "dev.zeffut.flashbackserver.version.v1_21_9.V1_21_9Adapter",
-        "1.21.10", "dev.zeffut.flashbackserver.version.v1_21_10.V1_21_10Adapter",
-        "1.21.11", "dev.zeffut.flashbackserver.version.v1_21_11.V1_21_11Adapter",
-        "26.2",    "dev.zeffut.flashbackserver.version.v26_2.V26_2Adapter",
-        "26.3",    "dev.zeffut.flashbackserver.version.v26_3.V26_3Adapter",
-        "26.4",    "dev.zeffut.flashbackserver.version.v26_4.V26_4Adapter"
+    private static final Map<String, String> ADAPTERS_BY_VERSION = Map.ofEntries(
+        Map.entry("1.21.5",  "dev.zeffut.flashbackserver.version.v1_21_5.V1_21_5Adapter"),
+        Map.entry("1.21.6",  "dev.zeffut.flashbackserver.version.v1_21_6.V1_21_6Adapter"),
+        Map.entry("1.21.7",  "dev.zeffut.flashbackserver.version.v1_21_7.V1_21_7Adapter"),
+        Map.entry("1.21.8",  "dev.zeffut.flashbackserver.version.v1_21_8.V1_21_8Adapter"),
+        Map.entry("1.21.9",  "dev.zeffut.flashbackserver.version.v1_21_9.V1_21_9Adapter"),
+        Map.entry("1.21.10", "dev.zeffut.flashbackserver.version.v1_21_10.V1_21_10Adapter"),
+        Map.entry("1.21.11", "dev.zeffut.flashbackserver.version.v1_21_11.V1_21_11Adapter"),
+        Map.entry("26.2",    "dev.zeffut.flashbackserver.version.v26_2.V26_2Adapter"),
+        Map.entry("26.3",    "dev.zeffut.flashbackserver.version.v26_3.V26_3Adapter"),
+        Map.entry("26.4",    "dev.zeffut.flashbackserver.version.v26_4.V26_4Adapter"),
+        // MC 26.4.1: the 26.4 adapter compiles unchanged against Paper 26.4.1.
+        Map.entry("26.4.1",  "dev.zeffut.flashbackserver.version.v26_4.V26_4Adapter")
     );
 
     /** Adapter used when the running version isn't in the table (newest known). */

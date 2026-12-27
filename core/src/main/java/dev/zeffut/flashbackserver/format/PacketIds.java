@@ -38,7 +38,10 @@ public final class PacketIds {
         770, new Ids(43, 65, 39, 63),
         776, new Ids(48, 70, 44, 68),
         777, new Ids(49, 71, 45, 69),
-        778, new Ids(50, 72, 46, 70)
+        778, new Ids(50, 72, 46, 70),
+        // 779 = MC 26.4.1: GameProtocols bytecode is identical to 26.4 (javap diff, 2026-12-26),
+        // so the clientbound PLAY ids are unchanged.
+        779, new Ids(50, 72, 46, 70)
     );
 
     private PacketIds() {}
