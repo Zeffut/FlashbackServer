@@ -12,14 +12,26 @@ public final class TickClock {
     private final Plugin plugin;
     private final Player player;
     private Runnable cancel;
+    private boolean started;
+    private boolean stopped;
 
-    public TickClock(Plugin plugin, Player player) { this.plugin = plugin; this.player = player; }
+    public TickClock(Plugin plugin, Player player) {
+        this.plugin = plugin;
+        this.player = PlatformScheduler.isFolia() ? player : null;
+    }
 
-    public void start(Runnable onTick) {
-        cancel = PlatformScheduler.isFolia()
+    public synchronized void start(Runnable onTick) {
+        if (started || stopped) return;
+        started = true;
+        cancel = player != null
                 ? PlatformScheduler.repeatForEntity(plugin, player, 1L, onTick)
                 : PlatformScheduler.repeatGlobal(plugin, onTick);
     }
 
-    public void stop() { if (cancel != null) { cancel.run(); cancel = null; } }
+    public synchronized void stop() {
+        stopped = true;
+        Runnable handle = cancel;
+        cancel = null;
+        if (handle != null) handle.run();
+    }
 }

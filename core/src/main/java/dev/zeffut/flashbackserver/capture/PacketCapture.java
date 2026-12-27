@@ -9,7 +9,6 @@ import io.netty.channel.ChannelPromise;
 import org.bukkit.entity.Player;
 
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -38,14 +37,14 @@ public final class PacketCapture {
     private static final String ENCODER = "encoder";
     private static final Logger LOG = Logger.getLogger("FlashbackServer");
 
-    /**
-     * Per-player list of sinks. Keyed by player UUID.
-     * Mutations to the list (add/remove) always happen on the channel event loop, matching the
-     * handler install/remove lifecycle, so no additional synchronisation is needed beyond
-     * CopyOnWriteArrayList for safe iteration during write().
-     */
-    static final ConcurrentHashMap<UUID, CopyOnWriteArrayList<PacketSink>> RAW_SINKS =
-            new ConcurrentHashMap<>();
+    // A reconnect may reuse the UUID before the old channel reports channelInactive.
+    static final class Sinks extends CopyOnWriteArrayList<PacketSink> {
+        final Channel channel;
+
+        Sinks(Channel channel) { this.channel = channel; }
+    }
+
+    static final ConcurrentHashMap<UUID, Sinks> RAW_SINKS = new ConcurrentHashMap<>();
 
     private PacketCapture() {}
 
@@ -57,39 +56,60 @@ public final class PacketCapture {
      */
     public static void injectRaw(Player player, PacketSink sink) {
         UUID id = player.getUniqueId();
-        // Compute the list entry (idempotent on concurrent calls — first one wins the COWAL value)
-        CopyOnWriteArrayList<PacketSink> sinks =
-                RAW_SINKS.computeIfAbsent(id, k -> new CopyOnWriteArrayList<>());
-        sinks.add(sink);
-
         Channel channel = VersionAdapters.current().channelOf(player);
-        channel.eventLoop().execute(() -> {
-            if (channel.pipeline().get(RAW_HANDLER_NAME) != null) return; // handler already present
-            // Bound once per recording: building the PLAY codec resolves the player's registry
-            // access, which is far too expensive to redo for every packet on a live connection.
-            final PacketTranslator translator = VersionAdapters.current().translatorFor(player);
-            try {
-                channel.pipeline().addAfter(ENCODER, RAW_HANDLER_NAME, new ChannelDuplexHandler() {
-                    @Override
-                    public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
-                        CopyOnWriteArrayList<PacketSink> current = RAW_SINKS.get(id);
-                        if (current != null && !current.isEmpty()) {
-                            try {
-                                capture(player, translator, msg, current);
-                            } catch (Throwable t) {
-                                // Recording must never break the connection it is observing.
-                                LOG.warning("Packet capture failed for " + player.getName() + ": "
-                                        + t.getClass().getSimpleName() + ": " + t.getMessage());
-                            }
-                        }
-                        super.write(ctx, msg, promise);
-                    }
-                });
-            } catch (NoSuchElementException e) {
-                LOG.warning("Could not install raw packet capture for " + player.getName()
-                    + ": no '" + ENCODER + "' handler in the Netty pipeline (Paper internals changed?).");
-            }
+        Sinks sinks = RAW_SINKS.compute(id, (key, existing) -> {
+            Sinks current = existing != null && existing.channel == channel ? existing : new Sinks(channel);
+            current.add(sink);
+            return current;
         });
+        try {
+            channel.eventLoop().execute(() -> install(player, id, sinks));
+        } catch (RuntimeException e) {
+            ejectRaw(id, sink);
+            throw e;
+        }
+    }
+
+    private static void install(Player player, UUID id, Sinks sinks) {
+        Channel channel = sinks.channel;
+        if (RAW_SINKS.get(id) != sinks) return;
+        try {
+            if (!channel.isActive()) {
+                disconnected(id, channel);
+                return;
+            }
+            if (channel.pipeline().get(RAW_HANDLER_NAME) != null) return;
+            PacketTranslator translator = VersionAdapters.current().translatorFor(player);
+            channel.pipeline().addAfter(ENCODER, RAW_HANDLER_NAME, new ChannelDuplexHandler() {
+                @Override
+                public void channelInactive(ChannelHandlerContext ctx) throws Exception {
+                    disconnected(id, channel);
+                    super.channelInactive(ctx);
+                }
+
+                @Override
+                public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
+                    Sinks current = RAW_SINKS.get(id);
+                    if (current != null && current.channel == channel) {
+                        try {
+                            capture(player, translator, msg, current);
+                        } catch (Throwable t) {
+                            // Recording must never break the connection it is observing.
+                            LOG.warning("Packet capture failed for " + player.getName() + ": "
+                                    + t.getClass().getSimpleName() + ": " + t.getMessage());
+                        }
+                    }
+                    super.write(ctx, msg, promise);
+                }
+            });
+        } catch (RuntimeException e) {
+            RAW_SINKS.compute(id, (key, current) -> current == sinks ? null : current);
+            LOG.warning("Could not install packet capture for " + id + ": " + e);
+        }
+    }
+
+    private static void disconnected(UUID id, Channel channel) {
+        RAW_SINKS.computeIfPresent(id, (key, current) -> current.channel == channel ? null : current);
     }
 
     /**
@@ -121,37 +141,36 @@ public final class PacketCapture {
      * Safe to call even if the player is no longer connected.
      */
     public static void ejectRaw(Player player, PacketSink sink) {
-        UUID id = player.getUniqueId();
-        CopyOnWriteArrayList<PacketSink> sinks = RAW_SINKS.get(id);
-        if (sinks == null) return;
-        sinks.remove(sink);
-        if (!sinks.isEmpty()) return; // other sinks still active — keep the handler
-
-        // Last sink removed: tear down the handler
-        RAW_SINKS.remove(id, sinks);
-        removeHandler(player);
+        ejectRaw(player.getUniqueId(), sink);
     }
 
-    /**
-     * Removes ALL sinks for the player and the handler (full teardown, e.g. on disconnect).
-     * Safe to call if the player is no longer connected.
-     */
-    public static void ejectRaw(Player player) {
-        RAW_SINKS.remove(player.getUniqueId());
-        removeHandler(player);
-    }
-
-    private static void removeHandler(Player player) {
-        Channel channel;
-        try {
-            channel = VersionAdapters.current().channelOf(player);
-        } catch (RuntimeException e) {
-            return; // player already gone / channel unavailable
-        }
-        channel.eventLoop().execute(() -> {
-            if (channel.pipeline().get(RAW_HANDLER_NAME) != null) {
-                channel.pipeline().remove(RAW_HANDLER_NAME);
+    public static void ejectRaw(UUID id, PacketSink sink) {
+        Sinks[] removed = new Sinks[1];
+        RAW_SINKS.compute(id, (key, current) -> {
+            if (current == null) return null;
+            if (sink != null) {
+                current.remove(sink);
+                if (!current.isEmpty()) return current;
             }
+            removed[0] = current;
+            return null;
         });
+        if (removed[0] == null) return;
+        Channel channel = removed[0].channel;
+        try {
+            channel.eventLoop().execute(() -> {
+                Sinks current = RAW_SINKS.get(id);
+                if (current != null && current.channel == channel) return;
+                if (channel.pipeline().get(RAW_HANDLER_NAME) != null) {
+                    channel.pipeline().remove(RAW_HANDLER_NAME);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            // The event loop is already shutting down.
+        }
+    }
+
+    public static void ejectRaw(Player player) {
+        ejectRaw(player.getUniqueId(), null);
     }
 }

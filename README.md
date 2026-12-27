@@ -22,7 +22,7 @@ mod required for the players being recorded. Drop the jar in `/plugins`, and you
 
 | | Flashback Server | Paper Flashback | server-replay |
 |---|:---:|:---:|:---:|
-| Platform | Paper/Folia 1.21.5–26.3 | Paper | Fabric |
+| Platform | Paper/Purpur 1.21.5–26.4.1, Folia through 26.3 | Paper | Fabric |
 | ProtocolLib required | ❌ **No** | ✅ Yes | — |
 | Folia support | ✅ **Yes** | ❌ No | — |
 | Clip system (save last N seconds) | ✅ **Yes** | ❌ No | ❌ No |
@@ -30,7 +30,7 @@ mod required for the players being recorded. Drop the jar in `/plugins`, and you
 
 ## Installation
 
-1. Requires **Paper** (or a Paper fork such as Folia) for **Minecraft 1.21.5–26.3**.
+1. Requires **Paper** (or a Paper fork such as Purpur) for **Minecraft 1.21.5–26.4.1**.
 2. Drop `FlashbackServer-*.jar` into your server's `plugins/` folder.
 3. Restart the server. No additional dependencies needed.
 4. View recorded replays with the [Flashback](https://modrinth.com/mod/flashback) client mod.
@@ -46,7 +46,7 @@ All commands require the permission `flashbackserver.replay` (default: **op**).
 | `/replay clip arm <player>` | Start a rolling clip buffer for a player |
 | `/replay clip disarm <player>` | Stop and discard the rolling clip buffer |
 | `/replay clip save <player>` | Save the current clip → `plugins/FlashbackServer/clips/<name>-clip-N.flashback` |
-| `/replay verify <file>` | Decode-check a saved replay file (admin/diagnostic) |
+| `/replay verify <file>` | Check replay structure and decode packets asynchronously (admin/diagnostic) |
 | `/replay help` | Show the in-game help |
 
 Tab-completion is supported for all subcommands and online player names.
@@ -83,8 +83,9 @@ changes trigger a fresh snapshot.
 
 ## Compatibility
 
-- Minecraft **1.21.5–26.3**
-- [Paper](https://papermc.io/) and Paper forks (Purpur, Pufferfish, **Folia**)
+- Minecraft **1.21.5–26.4.1**
+- [Paper](https://papermc.io/) and Paper forks (Purpur, Pufferfish)
+- **Folia** through 26.3 until Folia 26.4 releases
 - Replays are viewed with the [Flashback](https://modrinth.com/mod/flashback) client mod
 
 > *Flashback Server is an independent project and is not affiliated with or endorsed by the

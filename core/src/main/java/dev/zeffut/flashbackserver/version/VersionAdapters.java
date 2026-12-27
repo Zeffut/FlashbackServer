@@ -3,6 +3,7 @@ package dev.zeffut.flashbackserver.version;
 import org.bukkit.Bukkit;
 
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 
 /**
@@ -42,9 +43,21 @@ public final class VersionAdapters {
     private static final String FALLBACK_FQN =
         "dev.zeffut.flashbackserver.version.v26_4.V26_4Adapter";
 
+    private static final Map<String, VersionAdapter> CACHE = new ConcurrentHashMap<>();
+
     /** Returns the {@link VersionAdapter} for the running Minecraft version. */
     public static VersionAdapter current() {
-        String fqn = resolveAdapterFqn();
+        String version;
+        try {
+            version = Bukkit.getMinecraftVersion();
+        } catch (Throwable unavailable) {
+            version = null;
+        }
+        return CACHE.computeIfAbsent(version == null ? "" : version, VersionAdapters::load);
+    }
+
+    private static VersionAdapter load(String version) {
+        String fqn = version.isEmpty() ? FALLBACK_FQN : resolveAdapterFqn(version);
         try {
             Class<?> clazz = Class.forName(fqn);
             return (VersionAdapter) clazz.getDeclaredConstructor().newInstance();
@@ -92,13 +105,7 @@ public final class VersionAdapters {
         return false;
     }
 
-    private static String resolveAdapterFqn() {
-        String running;
-        try {
-            running = Bukkit.getMinecraftVersion();
-        } catch (Throwable t) {
-            return FALLBACK_FQN; // Bukkit not available (shouldn't happen at runtime)
-        }
+    private static String resolveAdapterFqn(String running) {
         String fqn = ADAPTERS_BY_VERSION.get(running);
         if (fqn != null) return fqn;
         LOG.warning("FlashbackServer has no version adapter for Minecraft " + running

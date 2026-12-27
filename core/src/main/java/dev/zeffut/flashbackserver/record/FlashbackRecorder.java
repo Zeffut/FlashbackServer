@@ -28,8 +28,6 @@ public final class FlashbackRecorder {
     private List<ReplayAction> currentChunk = new ArrayList<>();
     /** Ticks accumulated in the current (not yet completed) chunk. */
     private int ticksInChunk = 0;
-    /** Total ticks across all chunks. */
-    private int totalTicks = 0;
 
     private boolean stopped = false;
 
@@ -60,7 +58,7 @@ public final class FlashbackRecorder {
     public void setSnapshot(List<ReplayAction> snapshot) {
         lock.lock();
         try {
-            this.snapshot = List.copyOf(snapshot);
+            if (!stopped) this.snapshot = List.copyOf(snapshot);
         } finally {
             lock.unlock();
         }
@@ -104,7 +102,6 @@ public final class FlashbackRecorder {
             if (stopped) return;
             currentChunk.add(new ReplayAction(NEXT_TICK_ACTION, new byte[0]));
             ticksInChunk++;
-            totalTicks++;
             if (ticksInChunk >= chunkLengthTicks) {
                 rollChunkInternal();
             }
@@ -158,6 +155,9 @@ public final class FlashbackRecorder {
             // Roll the final in-progress chunk if non-empty.
             rollChunkInternal();
             allChunks = new ArrayList<>(completedChunks);
+            completedChunks.clear();
+            currentChunk = List.of();
+            snapshot = List.of();
         } finally {
             lock.unlock();
         }

@@ -17,7 +17,7 @@ class VarCodecTest {
 
     @Test
     void stringRoundTrips() throws IOException {
-        for (String value : new String[]{"flashback:action/next_tick", "", "café — ünïcode"}) {
+        for (String value : new String[]{"flashback:action/next_tick", "", "café — ünïcode", "ü".repeat(8193)}) {
             var out = new ByteArrayOutputStream();
             VarCodec.writeString(new DataOutputStream(out), value);
             var in = new DataInputStream(new ByteArrayInputStream(out.toByteArray()));

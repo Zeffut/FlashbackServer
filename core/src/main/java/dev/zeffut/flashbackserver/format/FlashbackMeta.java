@@ -2,6 +2,7 @@ package dev.zeffut.flashbackserver.format;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParser;
 import com.google.gson.annotations.SerializedName;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -20,5 +21,11 @@ public final class FlashbackMeta {
     @SerializedName("chunks") public Map<String, ChunkMeta> chunks = new LinkedHashMap<>();
 
     public String toJson() { return GSON.toJson(this); }
-    public static FlashbackMeta fromJson(String json) { return GSON.fromJson(json, FlashbackMeta.class); }
+    public static FlashbackMeta fromJson(String json) {
+        var tree = JsonParser.parseString(json);
+        var meta = GSON.fromJson(tree, FlashbackMeta.class);
+        // Gson otherwise keeps the empty writer default for an absent field.
+        if (meta != null && !tree.getAsJsonObject().has("chunks")) meta.chunks = null;
+        return meta;
+    }
 }

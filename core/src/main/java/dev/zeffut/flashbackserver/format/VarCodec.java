@@ -38,8 +38,20 @@ public final class VarCodec {
 
     public static String readString(DataInput in) throws IOException {
         int len = readVarInt(in);
-        byte[] bytes = new byte[len];
-        in.readFully(bytes);
-        return new String(bytes, StandardCharsets.UTF_8);
+        if (len < 0) throw new IOException("Negative string length: " + len);
+        // DataInput may be streaming. Grow only as bytes arrive, never from the header alone.
+        byte[] bytes = new byte[Math.min(len, 8192)];
+        if (len == bytes.length) {
+            in.readFully(bytes);
+            return new String(bytes, StandardCharsets.UTF_8);
+        }
+        var result = new ByteArrayOutputStream();
+        while (len > 0) {
+            int n = Math.min(len, bytes.length);
+            in.readFully(bytes, 0, n);
+            result.write(bytes, 0, n);
+            len -= n;
+        }
+        return result.toString(StandardCharsets.UTF_8);
     }
 }

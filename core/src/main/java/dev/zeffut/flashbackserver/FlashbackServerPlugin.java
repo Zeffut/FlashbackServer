@@ -84,6 +84,8 @@ public final class FlashbackServerPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (recordingManager != null) recordingManager.beginShutdown();
+        if (clipManager != null) clipManager.beginShutdown();
         int recordings = recordingManager != null ? recordingManager.stopAll() : 0;
         int clips = clipManager != null ? clipManager.disarmAll() : 0;
         if (recordings > 0 || clips > 0) {
