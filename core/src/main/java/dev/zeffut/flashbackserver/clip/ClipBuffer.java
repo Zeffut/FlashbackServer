@@ -1,6 +1,7 @@
 package dev.zeffut.flashbackserver.clip;
 
 import dev.zeffut.flashbackserver.format.ReplayAction;
+import dev.zeffut.flashbackserver.record.EntityPositionTracker;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -26,7 +27,7 @@ public final class ClipBuffer {
     static final String NEXT_TICK_ACTION   = "flashback:action/next_tick";
 
     /** Immutable description of one rolling window: keyframe + completed tick frames. */
-    private record Segment(List<ReplayAction> keyframe, Deque<List<byte[]>> frames) {}
+    private record Segment(List<ReplayAction> keyframe, Deque<List<ReplayAction>> frames) {}
 
     private final int windowTicks;
 
@@ -34,7 +35,7 @@ public final class ClipBuffer {
     private final Deque<Segment> segments = new ArrayDeque<>(2);
 
     /** Packets accumulated since the last onTick() (in-progress frame). */
-    private List<byte[]> current = new ArrayList<>();
+    private List<ReplayAction> current = new ArrayList<>();
 
     /** Ticks committed to the current (newest) segment since its keyframe was set. */
     private int ticksInCurrentSegment = 0;
@@ -65,11 +66,24 @@ public final class ClipBuffer {
      * Silently ignored if no keyframe has been set yet (clips require a keyframe to render).
      */
     public void onPacket(byte[] idAndPayload) {
+        append(new ReplayAction(GAME_PACKET_ACTION, idAndPayload));
+    }
+
+    public void onMoveEntities(byte[] payload) {
+        append(new ReplayAction(EntityPositionTracker.MOVE_ENTITIES_ACTION, payload));
+    }
+
+    private void append(ReplayAction action) {
         lock.lock();
         try {
-            if (segments.isEmpty()) return; // no keyframe yet — ignore
-            current.add(idAndPayload);
+            if (segments.isEmpty() || atCapacity()) return;
+            current.add(action);
         } finally { lock.unlock(); }
+    }
+
+    // Freeze at two windows until a fresh snapshot can anchor the stream again.
+    private boolean atCapacity() {
+        return ticksInCurrentSegment >= 2L * windowTicks;
     }
 
     /**
@@ -79,7 +93,7 @@ public final class ClipBuffer {
     public void onTick() {
         lock.lock();
         try {
-            if (segments.isEmpty()) return; // no keyframe yet — ignore
+            if (segments.isEmpty() || atCapacity()) return;
             segments.peekLast().frames().addLast(current);
             current = new ArrayList<>();
             ticksInCurrentSegment++;
@@ -110,6 +124,7 @@ public final class ClipBuffer {
     public void setKeyframe(List<ReplayAction> dynamicKeyframe) {
         lock.lock();
         try {
+            if (atCapacity()) segments.clear(); // dropped frames break continuity
             if (segments.size() >= 2) segments.removeFirst(); // keep ≤ 2
             segments.addLast(new Segment(List.copyOf(dynamicKeyframe), new ArrayDeque<>()));
             current = new ArrayList<>();
@@ -133,26 +148,10 @@ public final class ClipBuffer {
     }
 
     /**
-     * Builds the ordered stream of replay actions covering all retained segments.
-     *
-     * <p>For each segment (oldest → newest), for each completed frame:
-     * emits each packet as a {@code game_packet} action then a {@code next_tick} action.
-     * Finally appends any in-progress {@code current} packets as {@code game_packet}s
-     * (no trailing {@code next_tick}).
+     * Returns completed packet and movement frames followed by any pending actions.
      */
     public List<ReplayAction> clipStreamActions() {
-        lock.lock();
-        try {
-            List<ReplayAction> actions = new ArrayList<>();
-            for (Segment seg : segments) {
-                for (List<byte[]> frame : seg.frames()) {
-                    for (byte[] p : frame) actions.add(new ReplayAction(GAME_PACKET_ACTION, p));
-                    actions.add(new ReplayAction(NEXT_TICK_ACTION, new byte[0]));
-                }
-            }
-            for (byte[] p : current) actions.add(new ReplayAction(GAME_PACKET_ACTION, p));
-            return actions;
-        } finally { lock.unlock(); }
+        return captureClip().stream();
     }
 
     /**
@@ -184,13 +183,13 @@ public final class ClipBuffer {
             List<ReplayAction> stream = new ArrayList<>();
             int ticks = 0;
             for (Segment seg : segments) {
-                for (List<byte[]> frame : seg.frames()) {
-                    for (byte[] p : frame) stream.add(new ReplayAction(GAME_PACKET_ACTION, p));
+                for (List<ReplayAction> frame : seg.frames()) {
+                    stream.addAll(frame);
                     stream.add(new ReplayAction(NEXT_TICK_ACTION, new byte[0]));
                     ticks++;
                 }
             }
-            for (byte[] p : current) stream.add(new ReplayAction(GAME_PACKET_ACTION, p));
+            stream.addAll(current);
             return new ClipData(snapshot, stream, ticks);
         } finally { lock.unlock(); }
     }

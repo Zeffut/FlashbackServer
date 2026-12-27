@@ -2,8 +2,8 @@ package dev.zeffut.flashbackserver.command;
 
 import dev.zeffut.flashbackserver.clip.ClipManager;
 import dev.zeffut.flashbackserver.record.RecordingManager;
-import dev.zeffut.flashbackserver.verify.ReplayVerifier;
-import dev.zeffut.flashbackserver.version.VersionAdapters;
+import dev.zeffut.flashbackserver.api.FlashbackAPI;
+import dev.zeffut.flashbackserver.platform.PlatformScheduler;
 import org.bukkit.command.*;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
@@ -19,7 +19,7 @@ public final class ReplayCommand implements CommandExecutor {
             "/replay clip arm <player>        - start a rolling clip buffer",
             "/replay clip disarm <player>     - stop the clip buffer",
             "/replay clip save <player>       - save the current clip",
-            "/replay verify <file>            - decode-check a saved replay",
+            "/replay verify <file>            - check replay structure and decode packets",
             "/replay help                     - this help"
     );
 
@@ -146,23 +146,19 @@ public final class ReplayCommand implements CommandExecutor {
                 return true;
             }
 
-            ReplayVerifier.Result result =
-                    ReplayVerifier.verify(target, VersionAdapters.current());
-
-            String summary = "Verify " + filename + ": decoded=" + result.decoded()
-                    + " errors=" + result.errors();
-            logger.info(summary);
-            sender.sendMessage(summary);
-
-            if (result.errors() > 0) {
-                List<String> probs = result.problems();
-                int limit = Math.min(probs.size(), 5);
-                for (int i = 0; i < limit; i++) {
-                    logger.info("Verify problem: " + probs.get(i));
-                    sender.sendMessage("Verify problem: " + probs.get(i));
-                }
-            }
-
+            PlatformScheduler.async(plugin, () -> {
+                var result = FlashbackAPI.verify(target);
+                var summary = "Verify " + filename + ": format=" + (result.formatValid() ? "OK" : "failed")
+                        + " decode=" + (result.decodeClean() == null ? "skipped" : result.decodeClean() ? "OK" : "failed")
+                        + " decoded=" + result.decodedPackets() + " errors=" + result.errorCount();
+                logger.info(summary);
+                var problems = result.problems().stream().limit(5).map(p -> "Verify problem: " + p).toList();
+                problems.forEach(logger::info);
+                plugin.getServer().getGlobalRegionScheduler().run(plugin, task -> {
+                    sender.sendMessage(summary);
+                    problems.forEach(sender::sendMessage);
+                });
+            });
         } else {
             sendHelp(sender);
         }

@@ -102,4 +102,26 @@ class ClipBufferTest {
         assertTrue(buf.clipStreamActions().isEmpty(), "stream should be empty before any keyframe");
         assertEquals(0, buf.clipTickCount());
     }
+
+    @Test
+    void movementRetainsPacketOrderAndStalledSegmentsRecover() {
+        ClipBuffer buffer = ClipBuffer.ofTicks(2);
+        buffer.setKeyframe(List.of(k0));
+        buffer.onPacket(new byte[]{1});
+        buffer.onMoveEntities(new byte[]{2});
+        buffer.onTick();
+        assertEquals(List.of("flashback:action/game_packet", "flashback:action/move_entities",
+                "flashback:action/next_tick"), buffer.captureClip().stream().stream()
+                .map(ReplayAction::identifier).toList());
+        for (int i = 0; i < 100; i++) {
+            buffer.onPacket(new byte[]{3});
+            buffer.onTick();
+        }
+        assertEquals(4, buffer.clipTickCount());
+        assertEquals(9, buffer.clipStreamActions().size());
+        assertTrue(buffer.needsKeyframe());
+        buffer.setKeyframe(List.of(k1));
+        assertEquals(List.of(k1), buffer.clipSnapshotActions());
+        assertEquals(0, buffer.clipTickCount());
+    }
 }

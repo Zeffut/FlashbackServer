@@ -16,6 +16,7 @@ public final class ChunkReader {
 
         int count = VarCodec.readVarInt(in);
         if (count < 0) throw new IOException("Negative action registry count: " + count);
+        if (count > in.available()) throw new IOException("Oversized action registry: " + count);
         Map<Integer, String> registry = new HashMap<>();
         for (int i = 0; i < count; i++) {
             // Position is the id — identifiers only, no explicit index (matches Flashback's format).
@@ -26,39 +27,21 @@ public final class ChunkReader {
         if (snapshotSize < 0) throw new IOException("Negative snapshot size: " + snapshotSize);
 
         // Parse snapshot actions from a bounded sub-stream of exactly snapshotSize bytes.
-        byte[] snapshotBytes = new byte[snapshotSize];
-        in.readFully(snapshotBytes);
-        List<ReplayAction> snapshotActions = parseActions(registry, snapshotBytes);
-
-        // Parse stream actions from the remainder until EOF.
-        // Safe: backed by a ByteArrayInputStream, so available() is the exact remaining
-        // byte count. Revisit if read() is ever changed to accept a generic InputStream
-        // or compressed input, where available() may under-report.
-        List<ReplayAction> streamActions = new ArrayList<>();
-        while (in.available() > 0) {
-            int id = VarCodec.readVarInt(in);
-            int size = in.readInt();
-            if (size < 0) throw new IOException("Negative payload size: " + size);
-            byte[] payload = new byte[size];
-            in.readFully(payload);
-            String identifier = registry.get(id);
-            if (identifier == null) throw new IOException("Unknown action id: " + id);
-            streamActions.add(new ReplayAction(identifier, payload));
-        }
-        return new Result(snapshotActions, streamActions);
+        if (snapshotSize > in.available()) throw new IOException("Oversized snapshot: " + snapshotSize);
+        int offset = bytes.length - in.available();
+        var snapshot = new DataInputStream(new ByteArrayInputStream(bytes, offset, snapshotSize));
+        in.skipNBytes(snapshotSize);
+        return new Result(parseActions(registry, snapshot), parseActions(registry, in));
     }
 
-    /**
-     * Parses action records from {@code bytes} until they are fully consumed.
-     * Format: varint id + int32 size + payload (repeated).
-     */
-    private static List<ReplayAction> parseActions(Map<Integer, String> registry, byte[] bytes) throws IOException {
-        var in = new DataInputStream(new ByteArrayInputStream(bytes));
+    // Both streams are byte-array backed, so available() is the exact remaining length.
+    private static List<ReplayAction> parseActions(Map<Integer, String> registry, DataInputStream in) throws IOException {
         List<ReplayAction> actions = new ArrayList<>();
         while (in.available() > 0) {
             int id = VarCodec.readVarInt(in);
             int size = in.readInt();
             if (size < 0) throw new IOException("Negative payload size: " + size);
+            if (size > in.available()) throw new IOException("Oversized payload: " + size);
             byte[] payload = new byte[size];
             in.readFully(payload);
             String identifier = registry.get(id);

@@ -13,7 +13,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.mockito.MockedStatic;
+import org.mockito.ArgumentCaptor;
+import org.mockito.MockedConstruction;
 import java.nio.file.*;
 import java.util.*;
 import java.util.function.Consumer;
@@ -32,11 +33,12 @@ class ManagerExplicitOutputTest {
         when(plugin.getLogger()).thenReturn(Logger.getLogger("manager-fixture"));
         Player player = mock(Player.class);
         when(player.getUniqueId()).thenReturn(new UUID(0, 1));
+        when(player.isOnline()).thenReturn(true);
         when(player.getName()).thenReturn("Fixture");
         EntityScheduler scheduler = mock(EntityScheduler.class);
         when(player.getScheduler()).thenReturn(scheduler);
         doAnswer(inv -> { ((Consumer<ScheduledTask>) inv.getArgument(1)).accept(null); return null; })
-                .when(scheduler).run(eq(plugin), any(), isNull());
+                .when(scheduler).run(eq(plugin), any(), nullable(Runnable.class));
         VersionAdapter adapter = mock(VersionAdapter.class);
         when(adapter.protocolVersion()).thenReturn(769);
         when(adapter.dataVersion()).thenReturn(4189);
@@ -53,10 +55,10 @@ class ManagerExplicitOutputTest {
             async.when(() -> PlatformScheduler.async(eq(plugin), any())).thenAnswer(inv -> {
                 ((Runnable) inv.getArgument(1)).run(); return null;
             });
-            test.accept(new Harness(plugin, player, telemetry));
+            test.accept(new Harness(plugin, player, telemetry, clocks));
         }
     }
-    record Harness(Plugin plugin, Player player, Telemetry telemetry) {}
+    record Harness(Plugin plugin, Player player, Telemetry telemetry, MockedConstruction<TickClock> clocks) {}
     private void isZip(Path file) {
         try (ZipFile zip = new ZipFile(file.toFile())) { assertTrue(zip.size() > 0); }
         catch (Exception e) { throw new AssertionError(e); }
@@ -128,6 +130,104 @@ class ManagerExplicitOutputTest {
                 }
                 assertTrue(manager.disarm(h.player()));
             }
+        });
+    }
+
+    @Test void retiredInitialSchedulerRollsBackBothManagers() throws Exception {
+        exercise(h -> {
+            var scheduler = h.player().getScheduler();
+            doReturn(null).when(scheduler).run(eq(h.plugin()), any(), nullable(Runnable.class));
+            var recordings = new RecordingManager(h.plugin(), dir, h.telemetry());
+            var clips = new ClipManager(h.plugin(), dir, 30, h.telemetry());
+            assertFalse(recordings.start(h.player()));
+            assertFalse(clips.arm(h.player()));
+            assertFalse(recordings.isRecording(h.player()));
+            assertFalse(clips.isArmed(h.player()));
+            assertEquals(0, count(dir));
+        });
+    }
+
+    @Test void offlinePlayerRollsBackBothManagers() throws Exception {
+        exercise(h -> {
+            when(h.player().isOnline()).thenReturn(false);
+            var recordings = new RecordingManager(h.plugin(), dir, h.telemetry());
+            var clips = new ClipManager(h.plugin(), dir, 30, h.telemetry());
+            assertFalse(recordings.start(h.player()));
+            assertFalse(clips.arm(h.player()));
+            h.clocks().constructed().forEach(clock -> verify(clock).stop());
+            assertEquals(0, count(dir));
+        });
+    }
+
+    @Test void retiredSnapshotReleasesRecordingStop() throws Exception {
+        exercise(h -> {
+            var scheduler = h.player().getScheduler();
+            var retired = ArgumentCaptor.forClass(Runnable.class);
+            var task = mock(ScheduledTask.class);
+            doReturn(task).when(scheduler).run(eq(h.plugin()), any(), retired.capture());
+            var recordings = new RecordingManager(h.plugin(), dir, h.telemetry());
+            assertTrue(recordings.start(h.player()));
+            retired.getValue().run();
+            isZip(recordings.stop(h.player()).join());
+            verify(h.plugin(), never()).getServer();
+        });
+    }
+
+    @Test void shutdownDrainsAsyncReplayAndRejectsNewSessions() throws Exception {
+        exercise(h -> {
+            when(h.plugin().isEnabled()).thenReturn(true);
+            var recordings = new RecordingManager(h.plugin(), dir, h.telemetry());
+            var clips = new ClipManager(h.plugin(), dir, 30, h.telemetry());
+            assertTrue(recordings.start(h.player()));
+            var save = recordings.stop(h.player());
+            recordings.stopAll();
+            clips.disarmAll();
+            assertTrue(save.isDone());
+            isZip(save.join());
+            assertFalse(recordings.start(h.player()));
+            assertFalse(clips.arm(h.player()));
+        });
+    }
+
+    @Test void clipRetriesAfterDeathAndRetiredScheduler() throws Exception {
+        exercise(h -> {
+            var server = mock(org.bukkit.Server.class);
+            when(h.plugin().getServer()).thenReturn(server);
+            when(server.getPlayer(h.player().getUniqueId())).thenReturn(h.player());
+            var clips = new ClipManager(h.plugin(), dir, 1, h.telemetry());
+            assertTrue(clips.arm(h.player()));
+            var tick = ArgumentCaptor.forClass(Runnable.class);
+            verify(h.clocks().constructed().getFirst()).start(tick.capture());
+            var scheduler = h.player().getScheduler();
+            doReturn(null).doAnswer(inv -> {
+                ((Consumer<ScheduledTask>) inv.getArgument(1)).accept(null);
+                return null;
+            }).when(scheduler).run(eq(h.plugin()), any(), notNull());
+            when(h.player().isDead()).thenReturn(true);
+            for (int i = 0; i < 21; i++) tick.getValue().run();
+            verify(scheduler, never()).run(eq(h.plugin()), any(), notNull());
+
+            when(h.player().isDead()).thenReturn(false);
+            tick.getValue().run(); // mock returns null without running the rotation
+            tick.getValue().run();
+            tick.getValue().run(); // recovered keyframe suppresses further rotation
+            verify(scheduler, times(2)).run(eq(h.plugin()), any(), notNull());
+            assertTrue(clips.disarm(h.player()));
+        });
+    }
+
+    @Test void immediateMainThreadStopBuildsPendingSnapshotInline() throws Exception {
+        exercise(h -> {
+            var server = mock(org.bukkit.Server.class);
+            when(h.plugin().getServer()).thenReturn(server);
+            when(server.isPrimaryThread()).thenReturn(true);
+            var scheduler = h.player().getScheduler();
+            var pending = mock(ScheduledTask.class);
+            doReturn(pending).when(scheduler).run(eq(h.plugin()), any(), nullable(Runnable.class));
+            var recordings = new RecordingManager(h.plugin(), dir, h.telemetry());
+            assertTrue(recordings.start(h.player()));
+            isZip(recordings.stop(h.player()).join());
+            verify(server).isPrimaryThread();
         });
     }
 }

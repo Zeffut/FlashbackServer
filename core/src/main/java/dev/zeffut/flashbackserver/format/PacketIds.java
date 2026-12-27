@@ -29,12 +29,19 @@ public final class PacketIds {
      * <p>770 = MC 1.21.5 (confirmed via docs/research/r3-spike.md).
      * 776 = MC 26.2 and 777 = MC 26.3 are derived from each version's
      * {@code GameProtocols.CLIENTBOUND_TEMPLATE} registration order (bundle delimiter is id 0).
+     * 778 = MC 26.4: CLIENTBOUND_TEMPLATE inserts one packet (ADD_ENTITY_MOTION, right after
+     * ADD_ENTITY) before all four tracked packets and is otherwise identical to 26.3, so every
+     * id is the 777 id + 1 (bytecode diff of the 26.3 / 26.4 GameProtocols, 2026-12-11).
      * Add rows per supported version.
      */
     private static final Map<Integer, Ids> TABLE = Map.of(
         770, new Ids(43, 65, 39, 63),
         776, new Ids(48, 70, 44, 68),
-        777, new Ids(49, 71, 45, 69)
+        777, new Ids(49, 71, 45, 69),
+        778, new Ids(50, 72, 46, 70),
+        // 779 = MC 26.4.1: GameProtocols bytecode is identical to 26.4 (javap diff, 2026-12-26),
+        // so the clientbound PLAY ids are unchanged.
+        779, new Ids(50, 72, 46, 70)
     );
 
     private PacketIds() {}

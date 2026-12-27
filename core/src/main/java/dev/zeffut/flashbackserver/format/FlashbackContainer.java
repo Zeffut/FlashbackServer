@@ -20,7 +20,7 @@ public final class FlashbackContainer {
         private final ZipOutputStream zip;
 
         private Writer(Path file) throws IOException {
-            this.zip = new ZipOutputStream(Files.newOutputStream(file));
+            this.zip = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(file)));
             // Match the Flashback writer's compression (level 1) — see docs/format/flashback-format.md.
             this.zip.setLevel(Deflater.BEST_SPEED);
         }
@@ -58,7 +58,11 @@ public final class FlashbackContainer {
         }
 
         public FlashbackMeta readMetadata() throws IOException {
-            return FlashbackMeta.fromJson(new String(read("metadata.json"), StandardCharsets.UTF_8));
+            var meta = FlashbackMeta.fromJson(new String(read("metadata.json"), StandardCharsets.UTF_8));
+            if (meta == null || meta.chunks == null) {
+                throw new IOException("Invalid metadata.json: missing metadata or chunks");
+            }
+            return meta;
         }
 
         public byte[] readChunk(String name) throws IOException { return read(name); }

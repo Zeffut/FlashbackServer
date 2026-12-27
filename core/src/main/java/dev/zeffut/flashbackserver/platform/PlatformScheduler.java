@@ -17,7 +17,26 @@ public final class PlatformScheduler {
     public static Runnable repeatForEntity(Plugin plugin, Entity entity, long periodTicks, Runnable task) {
         ScheduledTask scheduled = entity.getScheduler().runAtFixedRate(
                 plugin, t -> task.run(), null, 1L, periodTicks);
-        return () -> { if (scheduled != null) scheduled.cancel(); };
+        return scheduled == null ? () -> {} : scheduled::cancel;
+    }
+
+    public static boolean isFolia() {
+        try {
+            Class.forName("io.papermc.paper.threadedregions.RegionizedServer");
+            return true;
+        } catch (ClassNotFoundException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Runs {@code task} every tick on the global region (Paper: the main thread), independent of any
+     * entity. An entity-bound task stops for good when the player dies, so recordings must not hang
+     * on one.
+     */
+    public static Runnable repeatGlobal(Plugin plugin, Runnable task) {
+        ScheduledTask scheduled = Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, t -> task.run(), 1L, 1L);
+        return scheduled == null ? () -> {} : scheduled::cancel;
     }
 
     /** Runs {@code task} once, off the server threads (async on both Paper and Folia). */
