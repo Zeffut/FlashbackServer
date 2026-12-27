@@ -161,9 +161,10 @@ class ManagerExplicitOutputTest {
 
     @Test void retiredSnapshotReleasesRecordingStop() throws Exception {
         exercise(h -> {
+            var scheduler = h.player().getScheduler();
             var retired = ArgumentCaptor.forClass(Runnable.class);
             var task = mock(ScheduledTask.class);
-            doReturn(task).when(h.player().getScheduler()).run(eq(h.plugin()), any(), retired.capture());
+            doReturn(task).when(scheduler).run(eq(h.plugin()), any(), retired.capture());
             var recordings = new RecordingManager(h.plugin(), dir, h.telemetry());
             assertTrue(recordings.start(h.player()));
             retired.getValue().run();

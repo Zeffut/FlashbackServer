@@ -40,6 +40,11 @@ public final class ReplayVerifier {
 
         try (FlashbackContainer.Reader reader = FlashbackContainer.open(file)) {
             var meta = reader.readMetadata();
+            if (meta == null || meta.chunks == null) {
+                errors++;
+                problems.add("Invalid metadata.json: missing metadata or chunks");
+                return new Result(decoded, errors, List.copyOf(problems));
+            }
 
             for (String chunkName : meta.chunks.keySet()) {
                 List<ReplayAction> snapshotActions;

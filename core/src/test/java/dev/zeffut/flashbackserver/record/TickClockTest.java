@@ -28,6 +28,7 @@ class TickClockTest {
             clock.stop();
             clock.start(tick);
             scheduler.verify(() -> PlatformScheduler.repeatGlobal(plugin, tick), times(1));
+            scheduler.verify(() -> PlatformScheduler.repeatForEntity(any(), any(), anyLong(), any()), never());
             verify(cancel).run();
         }
     }

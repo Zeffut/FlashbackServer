@@ -43,5 +43,8 @@ class VersionAdaptersTest {
         assertEquals(
                 "dev.zeffut.flashbackserver.version.v26_4.V26_4Adapter",
                 byVersion.get("26.4"));
+        assertEquals(
+                "dev.zeffut.flashbackserver.version.v26_4.V26_4Adapter",
+                byVersion.get("26.4.1"));
     }
 }

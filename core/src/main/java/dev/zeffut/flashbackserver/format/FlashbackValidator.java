@@ -37,12 +37,21 @@ public final class FlashbackValidator {
             }
 
             FlashbackMeta meta = reader.readMetadata();
+            if (meta == null || meta.chunks == null) {
+                problems.add("invalid metadata.json: missing metadata or chunks");
+                return new Report(false, List.copyOf(problems), 0, 0);
+            }
             totalTicks = meta.totalTicks;
             chunkCount = meta.chunks.size();
 
             long tickSum = 0;
             for (var entry : meta.chunks.entrySet()) {
                 String name = entry.getKey();
+                ChunkMeta chunkMeta = entry.getValue();
+                if (chunkMeta == null) {
+                    problems.add("chunk " + name + " has null metadata");
+                    continue;
+                }
                 if (!entries.contains(name)) {
                     problems.add("declared chunk not present: " + name);
                     continue;
@@ -51,9 +60,9 @@ public final class FlashbackValidator {
                     ChunkReader.Result result = ChunkReader.read(reader.readChunk(name));
                     long ticks = result.streamActions().stream()
                         .filter(a -> a.identifier().equals("flashback:action/next_tick")).count();
-                    if (ticks != entry.getValue().duration) {
+                    if (ticks != chunkMeta.duration) {
                         problems.add("chunk " + name + " tick mismatch: declared "
-                            + entry.getValue().duration + ", found " + ticks);
+                            + chunkMeta.duration + ", found " + ticks);
                     }
                     tickSum += ticks;
                 } catch (Exception e) {
